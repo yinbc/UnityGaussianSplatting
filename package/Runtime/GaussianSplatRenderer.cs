@@ -237,6 +237,8 @@ namespace GaussianSplatting.Runtime
         public bool m_SHOnly;
         [Range(1,30)] [Tooltip("Sort splats only every N frames")]
         public int m_SortNthFrame = 1;
+        [Tooltip("Skip rendering entire splat if its center is occluded by depth buffer")]
+        public bool m_SkipIfCenterOccluded = false;
 
         public RenderMode m_RenderMode = RenderMode.Splats;
         [Range(1.0f,15.0f)] public float m_PointDisplaySize = 3.0f;
@@ -328,6 +330,8 @@ namespace GaussianSplatting.Runtime
             public static readonly int SelectionMode = Shader.PropertyToID("_SelectionMode");
             public static readonly int SplatPosMouseDown = Shader.PropertyToID("_SplatPosMouseDown");
             public static readonly int SplatOtherMouseDown = Shader.PropertyToID("_SplatOtherMouseDown");
+            public static readonly int CameraDepthTexture = Shader.PropertyToID("_DepthTexture");
+            public static readonly int SkipIfCenterOccluded = Shader.PropertyToID("_SkipIfCenterOccluded");
         }
 
         [field: NonSerialized] public bool editModified { get; private set; }
@@ -604,6 +608,14 @@ namespace GaussianSplatting.Runtime
             cmb.SetComputeFloatParam(m_CSSplatUtilities, Props.SplatOpacityScale, m_OpacityScale);
             cmb.SetComputeIntParam(m_CSSplatUtilities, Props.SHOrder, m_SHOrder);
             cmb.SetComputeIntParam(m_CSSplatUtilities, Props.SHOnly, m_SHOnly ? 1 : 0);
+            cmb.SetComputeIntParam(m_CSSplatUtilities, Props.SkipIfCenterOccluded, m_SkipIfCenterOccluded ? 1 : 0);
+            if (m_SkipIfCenterOccluded)
+            {
+                // Ensure camera generates depth texture
+                cam.depthTextureMode |= DepthTextureMode.Depth;
+                // Use global _CameraDepthTexture
+                cmb.SetComputeTextureParam(m_CSSplatUtilities, (int)KernelIndices.CalcViewData, Props.CameraDepthTexture, Shader.PropertyToID("_CameraDepthTexture"));
+            }
 
             m_CSSplatUtilities.GetKernelThreadGroupSizes((int)KernelIndices.CalcViewData, out uint gsX, out _, out _);
             cmb.DispatchCompute(m_CSSplatUtilities, (int)KernelIndices.CalcViewData, (m_GpuView.count + (int)gsX - 1)/(int)gsX, 1, 1);

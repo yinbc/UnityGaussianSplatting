@@ -87,6 +87,9 @@ float _SplatScale;
 float _SplatOpacityScale;
 uint _SHOrder;
 uint _SHOnly;
+uint _SkipIfCenterOccluded;
+Texture2D<float> _DepthTexture;
+SamplerState sampler_DepthTexture;
 
 uint _SplatCutoutsCount;
 
@@ -217,6 +220,40 @@ void CSCalcViewData (uint3 id : SV_DispatchThreadID)
     if (IsSplatCut(splat.pos))
     {
         centerClipPos.w = 0;
+    }
+
+    // Check if center is occluded by depth buffer
+    if (_SkipIfCenterOccluded && centerClipPos.w > 0)
+    {
+        // Convert clip space to NDC
+        float3 ndc = centerClipPos.xyz / centerClipPos.w;
+        // Convert NDC to UV (NDC is -1 to 1, UV is 0 to 1)
+        float2 uv = ndc.xy * 0.5 + 0.5;
+        // Flip Y for platforms that need it
+        #if UNITY_UV_STARTS_AT_TOP
+        uv.y = 1.0 - uv.y;
+        #endif
+
+        // Only check if within screen bounds
+        if (uv.x >= 0 && uv.x <= 1 && uv.y >= 0 && uv.y <= 1)
+        {
+            // Sample depth buffer
+            float sceneDepth = _DepthTexture.SampleLevel(sampler_DepthTexture, uv, 0);
+            // Convert splat depth to compare with depth buffer
+            // In Unity, depth buffer stores values where closer = larger (reversed Z)
+            float splatDepth = ndc.z;
+
+            // For reversed-Z (Unity default), closer objects have higher depth values
+            // If scene depth > splat depth, the splat center is occluded
+            #if UNITY_REVERSED_Z
+            if (sceneDepth > splatDepth)
+            #else
+            if (sceneDepth < splatDepth)
+            #endif
+            {
+                centerClipPos.w = 0; // Mark as occluded
+            }
+        }
     }
 
     view.pos = centerClipPos;
